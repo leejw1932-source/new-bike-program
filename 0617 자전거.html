@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>함께 움직이는 우리 반 마음 자전거</title>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+  <style>
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background-color: #f1f5f9;
+      font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+      overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    /* 1920x1080 절대 기준 도화지 박스 */
+    .screen-container {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      background-color: #f1f5f9;
+      flex-shrink: 0;
+      transform-origin: center center;
+    }
+
+    .title-area {
+      position: absolute; top: 50px; left: 0; width: 100%; text-align: center; z-index: 100; pointer-events: none;
+    }
+    .main-title {
+      font-size: 38px; font-weight: 800; color: #1e293b; margin: 0;
+      letter-spacing: -1px;
+    }
+
+    /* 자전거 무대 정중앙 고정 */
+    .bicycle-stage {
+      position: absolute; 
+      left: 310px;  
+      top: 215px;   
+      width: 1300px; height: 650px;
+      z-index: 10;
+    }
+
+    .bike-canvas { width: 100%; height: 100%; }
+
+    /* 바퀴 무한 회전 */
+    .rolling-wheel { animation: wheelRollInverse 45s linear infinite; }
+    
+    /* 일시 정지용 클래스 */
+    .rolling-wheel.paused, .pedal-group.paused {
+      animation-play-state: paused !important;
+    }
+
+    #front-wheel-group { transform-origin: 290px 350px; }
+    #rear-wheel-group { transform-origin: 1010px 350px; }
+
+    .wheel-text-link {
+      font-weight: 900;
+      fill: #1e293b;
+      letter-spacing: -0.5px;
+      dominant-baseline: central;
+      pointer-events: none;
+    }
+
+    /* 타이어 위에 들어가는 이름 전용 흰색 폰트 스타일 */
+    .tire-name-link {
+      font-weight: 900;
+      font-size: 13px;
+      fill: #ffffff; 
+      letter-spacing: -0.2px;
+      dominant-baseline: central;
+      pointer-events: none;
+    }
+
+    /* 클릭 가능한 영역 스타일 */
+    .wheel-click-segment {
+      fill: transparent;
+      cursor: pointer;
+      pointer-events: auto;
+      transition: fill 0.2s;
+    }
+    .wheel-click-segment:hover {
+      fill: rgba(56, 189, 248, 0.12);
+    }
+
+    .pedal-group { transform-origin: 650px 350px; animation: pedalSpinInverse 8s linear infinite; }
+    @keyframes wheelRollInverse { 0% { transform: rotate(0deg); } 100% { transform: rotate(-360deg); } }
+    @keyframes pedalSpinInverse { 0% { transform: rotate(0deg); } 100% { transform: rotate(-360deg); } }
+
+    /* 포스트잇 최상단 레이어 */
+    #postit-layer { 
+      position: absolute; width: 1920px; height: 1080px; top: 0; left: 0; 
+      pointer-events: none; z-index: 500; 
+    }
+    
+    /* 포스트잇 스타일 */
+    .grid-sticky-note {
+      position: absolute; 
+      width: 200px;        
+      height: 200px;       
+      box-shadow: 5px 5px 15px rgba(0,0,0,0.11);
+      padding: 35px 16px 16px; box-sizing: border-box;
+      font-weight: 900; color: #1e293b; 
+      display: flex; align-items: center; justify-content: center;
+      text-align: center; border-radius: 2px;
+      word-break: break-all;
+      overflow: hidden;
+      pointer-events: auto;
+    }
+    .grid-sticky-note::after {
+      content: ''; position: absolute; top: -4px; left: 55px; width: 90px; height: 12px; background: rgba(255,255,255,0.4);
+    }
+
+    /* ★ 가로 정렬 강제를 위한 스타일 수정 */
+    #teacher-control-dock {
+      position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+      background: white; padding: 12px 28px; border-radius: 35px;
+      box-shadow: 0 4px 25px rgba(0,0,0,0.08); z-index: 1000; 
+      display: flex; flex-direction: row; align-items: center; justify-content: center;
+      gap: 12px;
+      white-space: nowrap; /* 줄바꿈 절대 방지 */
+    }
+    input { padding: 8px 14px; border: 1px solid #e2e8f0; border-radius: 20px; outline: none; font-size: 13px; box-sizing: border-box; }
+    #numInput { width: 65px; } 
+    #nameInput { width: 100px; }
+    #worryInput { width: 170px; }
+    #healInput { width: 180px; }
+    #cheerInput { width: 180px; }
+    
+    /* ★ 버튼 크기 고정으로 찌그러짐 방지 */
+    button { 
+      padding: 8px 22px; background: #fbbf24; border: none; border-radius: 20px; 
+      font-weight: bold; cursor: pointer; flex-shrink: 0; font-size: 13px; 
+    }
+    
+    #panel-toggle-btn { position: absolute; top: 55px; right: 50px; z-index: 1001; padding: 8px 16px; background: #475569; color: white; border: none; border-radius: 20px; cursor: pointer; opacity: 0.6; font-size: 12px; }
+
+    /* 클릭 간섭이 없는 투명 배치 레이어 */
+    .popups-container {
+      position: absolute; top: 0; left: 0; width: 1920px; height: 1080px;
+      z-index: 2000; 
+      pointer-events: none; 
+    }
+
+    /* 팝업 카드 공통 양식 */
+    .zoom-card {
+      width: 560px;          
+      height: 420px;         
+      padding: 45px;
+      background: white; border-radius: 28px; box-shadow: 0 30px 70px rgba(15,23,42,0.22);
+      position: absolute; text-align: center; display: flex; flex-direction: column;
+      justify-content: center; align-items: center;
+      box-sizing: border-box;
+      
+      top: 540px;
+      
+      opacity: 0;
+      transform: translate(-50%, -50%) scale(0.5); 
+      transform-origin: center center;
+      transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease;
+    }
+
+    /* 왼쪽 앞바퀴 고민 카드 위치 */
+    .zoom-card.front-card { left: 600px; }
+
+    /* 오른쪽 뒷바퀴 위로 카드 위치 */
+    .zoom-card.rear-card { left: 1320px; }
+
+    /* 활성화되었을 때 중앙 정렬 상태 유지하며 크기 복원 */
+    .front-active .zoom-card.front-card,
+    .rear-active .zoom-card.rear-card {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+      pointer-events: auto; 
+    }
+
+    /* 상단 뱃지 */
+    .zoom-badge {
+      position: absolute; top: 30px; left: 40px; padding: 6px 18px;
+      border-radius: 20px; font-weight: 800; font-size: 15px;
+    }
+    .zoom-badge.front { background: #fee2e2; color: #ef4444; }
+    .zoom-badge.rear { background: #e0f2fe; color: #0284c7; }
+    
+    /* 글자가 팝업창의 완전히 중앙(세로/가로)에 배치되도록 설정 */
+    .zoom-text {
+      font-size: 32px; font-weight: 800; color: #1e293b; line-height: 1.6;
+      word-break: break-all; 
+      margin: auto 0; 
+    }
+    
+    /* 하단 안내 팁 */
+    .zoom-close-tip {
+      position: absolute; bottom: 30px; left: 0; width: 100%;
+      font-size: 14px; color: #94a3b8; font-weight: bold;
+      text-align: center; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="screen-container" id="main-canvas-container" onclick="closeZoomModal()">
+
+    <div class="title-area">
+      <h1 class="main-title">함께 움직이는 우리 반 마음 자전거</h1>
+    </div>
+
+    <div id="postit-layer"></div>
+
+    <div class="bicycle-stage">
+      <svg class="bike-canvas" viewBox="0 0 1300 650" xmlns="http://www.w3.org/2000/svg">
+        <defs id="wheel-paths-defs"></defs>
+        
+        <g stroke="#38bdf8" stroke-width="15" stroke-linejoin="round" fill="none">
+          <path d="M 290 350 L 650 350 L 560 130 Z"/>
+          <path d="M 650 350 L 900 130 L 1010 350"/>
+          <path d="M 560 130 L 900 130"/>
+        </g>
+        
+        <line x1="900" y1="130" x2="897" y2="50" stroke="#475569" stroke-width="11"/>
+        <path d="M 847 50 L 947 50 C 947 50 952 65 922 65 L 862 65 Z" fill="#92400e"/>
+        
+        <line x1="290" y1="350" x2="415" y2="40" stroke="#475569" stroke-width="12"/>
+        <line x1="365" y1="45" x2="455" y2="35" stroke="#1e293b" stroke-width="16" stroke-linecap="round"/>
+        
+        <g id="pedal-node" class="pedal-group">
+          <line x1="650" y1="350" x2="650" y2="265" stroke="#94a3b8" stroke-width="9" stroke-linecap="round"/>
+          <rect x="622" y="253" width="56" height="15" rx="4" fill="#1e293b"/>
+          <line x1="650" y1="350" x2="650" y2="435" stroke="#94a3b8" stroke-width="9" stroke-linecap="round"/>
+          <rect x="622" y="435" width="56" height="15" rx="4" fill="#1e293b"/>
+        </g>
+        <circle cx="650" cy="350" r="24" fill="#cbd5e1" stroke="#475569" stroke-width="4"/>
+
+        <g id="front-wheel-group" class="rolling-wheel">
+          <circle cx="290" cy="350" r="270" fill="#ffffff" stroke="#334155" stroke-width="20"/>
+          <g id="front-spokes-lines"></g>
+          <g id="front-text-container"></g>
+          <g id="front-name-container"></g> 
+          <g id="front-click-container"></g>
+          <circle cx="290" cy="350" r="20" fill="#64748b" stroke="#334155" stroke-width="3"/>
+        </g>
+
+        <g id="rear-wheel-group" class="rolling-wheel">
+          <circle cx="1010" cy="350" r="270" fill="#ffffff" stroke="#334155" stroke-width="20"/>
+          <g id="rear-spokes-lines"></g>
+          <g id="rear-text-container"></g>
+          <g id="rear-name-container"></g> 
+          <g id="rear-click-container"></g>
+          <circle cx="1010" cy="350" r="20" fill="#64748b" stroke="#334155" stroke-width="3"/>
+        </g>
+      </svg>
+    </div>
+
+    <div id="popupsContainer" class="popups-container">
+      
+      <div class="zoom-card front-card" onclick="event.stopPropagation()">
+        <span class="zoom-badge front">나의 어려움 😟</span>
+        <div id="modalTextFront" class="zoom-text">앞바퀴 내용이 여기에 보입니다.</div>
+        <div class="zoom-close-tip">바깥 빈 공간을 터치하면 함께 닫힙니다</div>
+      </div>
+
+      <div class="zoom-card rear-card" onclick="event.stopPropagation()">
+        <span class="zoom-badge rear">어려움을 이겨내는 힘이나 방법 😊</span>
+        <div id="modalTextRear" class="zoom-text">뒷바퀴 내용이 여기에 보입니다.</div>
+        <div class="zoom-close-tip">바깥 빈 공간을 터치하면 함께 닫힙니다</div>
+      </div>
+
+    </div>
+
+    <div id="teacher-control-dock" onclick="event.stopPropagation()">
+      <input type="text" id="numInput" placeholder="번호" onkeydown="handleCheckEnter(event)">
+      <input type="text" id="nameInput" placeholder="이름 입력" onkeydown="handleCheckEnter(event)">
+      <input type="text" id="worryInput" placeholder="앞바퀴 내용 입력" onkeydown="handleCheckEnter(event)">
+      <input type="text" id="healInput" placeholder="뒷바퀴 내용 입력" onkeydown="handleCheckEnter(event)">
+      <input type="text" id="cheerInput" placeholder="응원 한마디 포스트잇" onkeydown="handleCheckEnter(event)">
+      <button onclick="sendData()">입력</button>
+    </div>
+    
+    <button id="panel-toggle-btn" onclick="toggleDockVisibility(); event.stopPropagation();">하단 입력창 숨기기</button>
+
+  </div>
+
+  <script>
+    const firebaseConfig = {
+      databaseURL: "https://bike-f4a6b-default-rtdb.firebaseio.com/" 
+    };
+    firebase.initializeApp(firebaseConfig);
+    const database = firebase.database();
+
+    let currentWorries = [];
+    let currentHeals = [];
+
+    function adjustResponsiveLayoutScale() {
+      const container = document.getElementById('main-canvas-container');
+      if (!container) return;
+      const windowWidth = window.innerWidth;
+      const windowHeight = window.innerHeight;
+      const scaleX = windowWidth / 1920;
+      const scaleY = windowHeight / 1080;
+      const finalScale = Math.min(scaleX, scaleY);
+      container.style.transform = `scale(${finalScale})`;
+    }
+    window.addEventListener('resize', adjustResponsiveLayoutScale);
+    window.addEventListener('DOMContentLoaded', adjustResponsiveLayoutScale);
+
+    function initWheelStructures() {
+      const defs = document.getElementById('wheel-paths-defs');
+      const frontLines = document.getElementById('front-spokes-lines');
+      const rearLines = document.getElementById('rear-spokes-lines');
+      const frontContainer = document.getElementById('front-text-container');
+      const rearContainer = document.getElementById('rear-text-container');
+      const frontNameContainer = document.getElementById('front-name-container');
+      const rearNameContainer = document.getElementById('rear-name-container');
+      const frontClickContainer = document.getElementById('front-click-container');
+      const rearClickContainer = document.getElementById('rear-click-container');
+      
+      let defsHtml = ''; let linesHtmlF = ''; let linesHtmlR = '';
+      let textHtmlF = ''; let textHtmlR = '';
+      let nameHtmlF = ''; let nameHtmlR = '';
+      let clickHtmlF = ''; let clickHtmlR = '';
+
+      for (let i = 0; i < 20; i++) {
+        let lineAngle = (360 / 20) * i;
+        let nextAngle = (360 / 20) * (i + 1);
+        let radLine = (lineAngle * Math.PI) / 180;
+        
+        let fx2 = 290 + 270 * Math.cos(radLine); let fy2 = 350 + 270 * Math.sin(radLine);
+        linesHtmlF += `<line x1="290" y1="350" x2="${fx2}" y2="${fy2}" stroke="#cbd5e0" stroke-width="2" />`;
+
+        let rx2 = 1010 + 270 * Math.cos(radLine); let ry2 = 350 + 270 * Math.sin(radLine);
+        linesHtmlR += `<line x1="1010" y1="350" x2="${rx2}" y2="${ry2}" stroke="#cbd5e0" stroke-width="2" />`;
+
+        let slotAngle = (lineAngle + 9) % 360;
+        let radNormal = (slotAngle * Math.PI) / 180;
+        
+        let fStartX = 290 + 75 * Math.cos(radNormal); let fStartY = 350 + 75 * Math.sin(radNormal);
+        let fEndX = 290 + 250 * Math.cos(radNormal); let fEndY = 350 + 250 * Math.sin(radNormal);
+        defsHtml += `<path id="p-front-${i}" d="M ${fStartX} ${fStartY} L ${fEndX} ${fEndY}" />`;
+
+        let rStartX = 1010 + 75 * Math.cos(radNormal); let rStartY = 350 + 75 * Math.sin(radNormal);
+        let rEndX = 1010 + 250 * Math.cos(radNormal); let rEndY = 350 + 250 * Math.sin(radNormal);
+        defsHtml += `<path id="p-rear-${i}" d="M ${rStartX} ${rStartY} L ${rEndX} ${rEndY}" />`;
+
+        let radStartName = (lineAngle * Math.PI) / 180;
+        let radEndName = (nextAngle * Math.PI) / 180;
+        
+        let fTireStartX = 290 + 270 * Math.cos(radStartName); let fTireStartY = 350 + 270 * Math.sin(radStartName);
+        let fTireEndX = 290 + 270 * Math.cos(radEndName); let fTireEndY = 350 + 270 * Math.sin(radEndName);
+        defsHtml += `<path id="p-tire-front-${i}" d="M ${fTireStartX} ${fTireStartY} A 270 270 0 0 1 ${fTireEndX} ${fTireEndY}" />`;
+
+        let rTireStartX = 1010 + 270 * Math.cos(radStartName); let rTireStartY = 350 + 270 * Math.sin(radStartName);
+        let rTireEndX = 1010 + 270 * Math.cos(radEndName); let rTireEndY = 350 + 270 * Math.sin(radEndName);
+        defsHtml += `<path id="p-tire-rear-${i}" d="M ${rTireStartX} ${rTireStartY} A 270 270 0 0 1 ${rTireEndX} ${rTireEndY}" />`;
+
+        textHtmlF += `<text class="wheel-text-link"><textPath id="svg-front-text-${i}" href="#p-front-${i}" startOffset="0%"></textPath></text>`;
+        textHtmlR += `<text class="wheel-text-link"><textPath id="svg-rear-text-${i}" href="#p-rear-${i}" startOffset="0%"></textPath></text>`;
+
+        nameHtmlF += `<text class="tire-name-link"><textPath id="svg-front-name-${i}" href="#p-tire-front-${i}" startOffset="50%" text-anchor="middle"></textPath></text>`;
+        nameHtmlR += `<text class="tire-name-link"><textPath id="svg-rear-name-${i}" href="#p-tire-rear-${i}" startOffset="50%" text-anchor="middle"></textPath></text>`;
+
+        let radStart = (lineAngle * Math.PI) / 180;
+        let radEnd = (nextAngle * Math.PI) / 180;
+        
+        let fPathD = `M 290 350 L ${290 + 280 * Math.cos(radStart)} ${350 + 280 * Math.sin(radStart)} A 280 280 0 0 1 ${290 + 280 * Math.cos(radEnd)} ${350 + 280 * Math.sin(radEnd)} Z`;
+        clickHtmlF += `<path class="wheel-click-segment" d="${fPathD}" onclick="openZoomModal('front', ${i}, event)"/>`;
+
+        let rPathD = `M 1010 350 L ${1010 + 280 * Math.cos(radStart)} ${350 + 280 * Math.sin(radStart)} A 280 280 0 0 1 ${1010 + 280 * Math.cos(radEnd)} ${350 + 280 * Math.sin(radEnd)} Z`;
+        clickHtmlR += `<path class="wheel-click-segment" d="${rPathD}" onclick="openZoomModal('rear', ${i}, event)"/>`;
+      }
+
+      defs.innerHTML = defsHtml;
+      frontLines.innerHTML = linesHtmlF; rearLines.innerHTML = linesHtmlR; 
+      frontContainer.innerHTML = textHtmlF; rearContainer.innerHTML = textHtmlR;
+      frontNameContainer.innerHTML = nameHtmlF; rearNameContainer.innerHTML = nameHtmlR;
+      frontClickContainer.innerHTML = clickHtmlF; rearClickContainer.innerHTML = clickHtmlR;
+    }
+    initWheelStructures();
+
+    function openZoomModal(wheelType, index, event) {
+      event.stopPropagation(); 
+      
+      let textToShow = (wheelType === 'front') ? currentWorries[index] : currentHeals[index];
+      if (!textToShow || !textToShow.trim()) return;
+
+      const container = document.getElementById('popupsContainer');
+      
+      document.getElementById('front-wheel-group').classList.add('paused');
+      document.getElementById('rear-wheel-group').classList.add('paused');
+      document.getElementById('pedal-node').classList.add('paused');
+
+      if (wheelType === 'front') {
+        document.getElementById('modalTextFront').innerText = textToShow;
+        container.classList.add('front-active');
+      } else {
+        document.getElementById('modalTextRear').innerText = textToShow;
+        container.classList.add('rear-active');
+      }
+    }
+
+    function closeZoomModal() {
+      const container = document.getElementById('popupsContainer');
+      container.className = "popups-container";
+      
+      document.getElementById('front-wheel-group').classList.remove('paused');
+      document.getElementById('rear-wheel-group').classList.remove('paused');
+      document.getElementById('pedal-node').classList.remove('paused');
+    }
+
+    function renderWrappedText(elementId, text) {
+      const el = document.getElementById(elementId);
+      if (!el) return;
+      if (!text || text.trim() === "") { el.textContent = ""; return; }
+      let cleanText = text.trim();
+      
+      if (cleanText.length > 23) { 
+        el.style.fontSize = "8px"; el.style.letterSpacing = "-1.1px"; 
+      } else if (cleanText.length > 18) { 
+        el.style.fontSize = "9.5px"; el.style.letterSpacing = "-0.9px"; 
+      } else if (cleanText.length > 14) { 
+        el.style.fontSize = "11.5px"; el.style.letterSpacing = "-0.7px"; 
+      } else if (cleanText.length > 9) { 
+        el.style.fontSize = "13px"; el.style.letterSpacing = "-0.6px"; 
+      } else if (cleanText.length > 5) { 
+        el.style.fontSize = "16px"; el.style.letterSpacing = "-0.4px"; 
+      } else { 
+        el.style.fontSize = "18px"; el.style.letterSpacing = "-0.3px"; 
+      }
+      el.textContent = "   " + cleanText;
+    }
+
+    const postitSlots = [
+      { x: 30, y: 130 }, { x: 30, y: 315 }, { x: 30, y: 500 }, { x: 30, y: 685 }, { x: 30, y: 870 },
+      { x: 1690, y: 110 }, { x: 1690, y: 300 }, { x: 1690, y: 490 }, { x: 1690, y: 680 }, { x: 1690, y: 870 },
+      { x: 230, y: 15 }, { x: 440, y: 15 }, { x: 1280, y: 15 }, { x: 1490, y: 15 },
+      { x: 755, y: 105 }, 
+      { x: 240, y: 865 }, { x: 755, y: 865 }, { x: 965, y: 865 }, { x: 1480, y: 865 }, 
+      { x: 965, y: 105 }
+    ];
+
+    database.ref('class-bicycle').on('value', (snapshot) => {
+      try {
+        const data = snapshot.val();
+        const pLayer = document.getElementById('postit-layer');
+        
+        for(let i=0; i<20; i++) {
+          document.getElementById(`svg-front-text-${i}`).textContent = '';
+          document.getElementById(`svg-rear-text-${i}`).textContent = '';
+          document.getElementById(`svg-front-name-${i}`).textContent = '';
+          document.getElementById(`svg-rear-name-${i}`).textContent = '';
+        }
+        if(pLayer) pLayer.innerHTML = ''; 
+        
+        currentWorries = [];
+        currentHeals = [];
+        let currentNames = [];
+        let stickyIndex = 0;
+        
+        if (data) {
+          const sortedKeys = Object.keys(data).sort((a, b) => {
+            const numA = parseInt(a) || 0;
+            const numB = parseInt(b) || 0;
+            return numA - numB;
+          });
+
+          for (let i = 0; i < sortedKeys.length; i++) {
+            const keyId = sortedKeys[i];
+            const item = data[keyId];
+            if (!item) continue;
+            
+            let hasWorry = item.worry && item.worry.trim() !== "";
+            let hasHeal = item.heal && item.heal.trim() !== "";
+            let kidName = (item.name && item.name.trim() !== "") ? item.name.trim() : "";
+            
+            if (hasWorry) currentWorries.push(item.worry.trim());
+            if (hasHeal) currentHeals.push(item.heal.trim());
+            if (hasWorry || hasHeal) currentNames.push(kidName);
+            
+            if (item.cheer && item.cheer.trim() !== "" && pLayer) {
+              const slot = postitSlots[stickyIndex % postitSlots.length];
+              const note = document.createElement('div');
+              note.className = 'grid-sticky-note';
+              note.innerText = item.cheer;
+              
+              const textLength = item.cheer.length;
+              if (textLength <= 5) { note.style.fontSize = '36px'; note.style.lineHeight = '1.2'; } 
+              else if (textLength <= 10) { note.style.fontSize = '29px'; note.style.lineHeight = '1.3'; } 
+              else if (textLength <= 18) { note.style.fontSize = '24px'; note.style.lineHeight = '1.35'; } 
+              else if (textLength <= 28) { note.style.fontSize = '20px'; note.style.lineHeight = '1.4'; } 
+              else { note.style.fontSize = '18px'; note.style.lineHeight = '1.35'; }
+
+              note.style.left = slot.x + 'px'; note.style.top = slot.y + 'px';
+              note.style.backgroundColor = item.color || '#fef08a';
+              const seedNum = parseInt(keyId) || stickyIndex;
+              note.style.transform = `rotate(${((seedNum * 7) % 9) - 4}deg)`;
+              pLayer.appendChild(note);
+              stickyIndex++;
+            }
+          }
+        }
+
+        for (let i = 0; i < 20; i++) {
+          if (i < currentWorries.length) { 
+            renderWrappedText(`svg-front-text-${i}`, currentWorries[i]); 
+            if(currentNames[i]) document.getElementById(`svg-front-name-${i}`).textContent = currentNames[i];
+          }
+          if (i < currentHeals.length) { 
+            renderWrappedText(`svg-rear-text-${i}`, currentHeals[i]); 
+            if(currentNames[i]) document.getElementById(`svg-rear-name-${i}`).textContent = currentNames[i];
+          }
+        }
+
+      } catch (e) {
+        console.error("데이터 업데이트 오류", e);
+      }
+    });
+
+    function handleCheckEnter(event) {
+      if (event.key === 'Enter') { sendData(); }
+    }
+
+    function sendData() {
+      try {
+        const num = document.getElementById('numInput').value.trim();
+        const name = document.getElementById('nameInput').value.trim();
+        const worry = document.getElementById('worryInput').value.trim();
+        const fill = document.getElementById('healInput').value.trim();
+        const cheer = document.getElementById('cheerInput').value.trim();
+        
+        if (!num) {
+          alert("번호를 입력해야 수정 및 저장이 원활하게 이루어집니다!");
+          return;
+        }
+        if (!name && !worry && !fill && !cheer) return;
+        
+        const colors = ['#fef08a', '#bbf7d0', '#fecaca', '#bfdbfe', '#ddd6fe', '#fed7aa', '#99f6e4'];
+        const randomColor = colors[Math.abs(parseInt(num) || 0) % colors.length];
+
+        database.ref('class-bicycle/' + num).set({
+          name: name, 
+          worry: worry, 
+          heal: fill, 
+          cheer: cheer,
+          color: randomColor
+        });
+        
+        document.getElementById('numInput').value = '';
+        document.getElementById('nameInput').value = '';
+        document.getElementById('worryInput').value = '';
+        document.getElementById('healInput').value = '';
+        document.getElementById('cheerInput').value = '';
+      } catch(e) {
+        console.error(e);
+      }
+    }
+
+    function toggleDockVisibility() {
+      const dock = document.getElementById("teacher-control-dock");
+      const btn = document.getElementById("panel-toggle-btn");
+      if(!dock || !btn) return;
+      dock.style.display = (dock.style.display === "none") ? "flex" : "none";
+      btn.innerText = (dock.style.display === "none") ? "하단 입력창 보이기" : "하단 입력창 숨기기";
+    }
+  </script>
+</body>
+</html>
